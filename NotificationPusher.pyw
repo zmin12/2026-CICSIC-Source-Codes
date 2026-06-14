@@ -2,75 +2,73 @@ import paho.mqtt.client as mqtt
 from winotify import Notification, audio
 import os
 import sys
-import winreg as reg
-
+import time
 
 # ==========================================
-# 1. Autonomous Startup Injection
+# 1. Foolproof Startup Folder Injection
 # ==========================================
 def enable_auto_startup():
-    # Get the absolute path of this exact file
-    script_path = os.path.abspath(sys.argv[0])
+    # Find the user's Windows Startup folder
+    startup_dir = os.path.join(os.getenv('APPDATA'), r'Microsoft\Windows\Start Menu\Programs\Startup')
+    vbs_path = os.path.join(startup_dir, 'ESP32_Monitor.vbs')
+    
+    # Get the exact, absolute path of this python script
+    script_path = os.path.abspath(__file__)
+    
+    # Force the use of pythonw.exe (the windowless interpreter)
+    python_exe = sys.executable.replace("python.exe", "pythonw.exe")
 
-    # The name of our background task in Windows
-    task_name = "ESP32_MQTT_Monitor"
+    # Create a VBScript command that launches Python completely invisibly
+    vbs_content = f'Set WshShell = CreateObject("WScript.Shell")\n' \
+                  f'WshShell.Run chr(34) & "{python_exe}" & chr(34) & " " & chr(34) & "{script_path}" & chr(34), 0, False\n'
 
+    # Write the file into the Startup folder
     try:
-        # Open the Windows Startup Registry Key
-        registry_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-        key = reg.OpenKey(reg.HKEY_CURRENT_USER, registry_path, 0, reg.KEY_ALL_ACCESS)
-
-        try:
-            # Check if our script is already in the registry
-            reg.QueryValueEx(key, task_name)
-        except OSError:
-            # If it's missing, add it!
-            # sys.executable ensures it uses pythonw.exe (invisible mode)
-            run_command = f'"{sys.executable}" "{script_path}"'
-            reg.SetValueEx(key, task_name, 0, reg.REG_SZ, run_command)
-
-        reg.CloseKey(key)
+        with open(vbs_path, 'w') as f:
+            f.write(vbs_content)
     except Exception:
-        # If anything fails (like strict antivirus blocking registry edits),
-        # fail silently so the main program still runs.
         pass
 
-# Run the startup check the moment the script starts
 enable_auto_startup()
 
 # ==========================================
-# 2. The MQTT Notifier Logic
+# 2. MQTT & Notification Logic
 # ==========================================
-BROKER_IP = "127.0.0.1"
+BROKER_IP = "127.0.0.1" 
 PORT = 1883
 TOPIC = "esp32/status"
 
 def on_connect(client, userdata, flags, rc):
     client.subscribe(TOPIC)
 
-
 def on_message(client, userdata, msg):
     payload = msg.payload.decode()
+    
     if payload == "Offline":
         toast = Notification(app_id="ESP32 Monitor",
                              title="⚠️ ESP32 Disconnected",
                              msg="The device has dropped off the network unexpectedly!",
-                             duration="short")  # <-- CHANGED FROM "long" TO "short"
-        toast.set_audio(audio.Mail, loop=False)
+                             duration="short")
+        toast.set_audio(audio.Mail, loop=False) 
         toast.show()
-
+        
     elif payload == "Online":
         toast = Notification(app_id="ESP32 Monitor",
                              title="✅ ESP32 Connected",
                              msg="The device is online and streaming telemetry.",
-                             duration="short")  # This one was already short
+                             duration="short")
         toast.show()
 
-# Setup the MQTT Client
 client = mqtt.Client()
 client.on_connect = on_connect
 client.on_message = on_message
 
-# Connect and wait forever
-client.connect(BROKER_IP, PORT, 60)
+# The connection loop to wait for Mosquitto to wake up
+while True:
+    try:
+        client.connect(BROKER_IP, PORT, 60)
+        break 
+    except Exception:
+        time.sleep(5) 
+
 client.loop_forever()
