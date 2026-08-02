@@ -1,0 +1,19 @@
+fastapi
+uvicorn
+sqlalchemy
+pymysql
+
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+
+python-jose
+python-multipart
+redis
+apscheduler
+alembic
+pytest
+httpx
+Pillow
+cryptography
+python-dotenv
+pywin32; sys_platform == "win32"
